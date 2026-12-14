@@ -1,0 +1,2 @@
+# Preserve exact byte sequences of immutable customer fixture files across OSes
+data/* -text

@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# Local runtime DB / state
+*.db
+*.sqlite
+*.sqlite3
+
+# IDEs & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
