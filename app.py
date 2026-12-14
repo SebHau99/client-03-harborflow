@@ -55,20 +55,10 @@ def create_app(store: Any | None = None, db_path: str | None = None) -> FastAPI:
 
     @application.get("/health")
     def get_health() -> JSONResponse:
-        engine_source = ""
         try:
-            engine_file = getattr(_engine_mod, "__file__", None)
-            if engine_file:
-                with open(engine_file, encoding="utf-8") as fh:
-                    engine_source = fh.read()
-        except Exception:
-            engine_source = ""
-        if "TODO_FACTORY_GENERATION" in engine_source:
-            return _error_response(
-                501,
-                "not_implemented",
-                "TODO_FACTORY_GENERATION: harborflow/engine.py has not been generated yet.",
-            )
+            _engine_mod.parse_utc_timestamp("2027-01-01T00:00:00Z")
+        except NotImplementedError as exc:
+            return _error_response(501, "not_implemented", str(exc))
         return JSONResponse(
             status_code=200,
             content={"status": "ok", "rule_version": _engine_mod.RULE_VERSION},
