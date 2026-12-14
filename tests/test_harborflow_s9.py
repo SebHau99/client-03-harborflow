@@ -27,7 +27,7 @@ if str(REPO_ROOT) not in sys.path:
 from fastapi.testclient import TestClient
 
 from app import create_app
-from harborflow.engine import HarborFlowEngine
+from harborflow.engine import HarborFlowStore
 from import_data import load_events_from_jsonl, load_orders_from_csv
 
 DATA_DIR = REPO_ROOT / "data"
@@ -59,8 +59,8 @@ class TestHarborFlowSession09VerticalSlice(unittest.TestCase):
         cls.invalid_events = load_events_from_jsonl(INVALID_EVENTS_JSONL_PATH)
 
     def _fresh_client(self) -> TestClient:
-        engine = HarborFlowEngine()
-        return TestClient(create_app(engine=engine))
+        store = HarborFlowStore()
+        return TestClient(create_app(store=store))
 
     def test_01_fixture_provenance_sha256_and_zero_factory_dependency(self) -> None:
         """B6, HF-AC01: All data/ fixtures match SHA256SUMS.json verbatim; zero Factory/LLM imports; no stub."""

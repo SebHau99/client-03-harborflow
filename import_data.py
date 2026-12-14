@@ -80,15 +80,15 @@ def run_import(
     summary: dict[str, Any] = {"mode": mode}
 
     if mode == "engine":
-        from harborflow.engine import get_default_engine
+        from harborflow.engine import HarborFlowStore
 
-        engine = get_default_engine()
+        store = HarborFlowStore()
         if orders_csv is not None:
             orders = load_orders_from_csv(orders_csv)
-            summary["orders_import"] = engine.import_orders(orders)
+            summary["orders_import"] = store.import_orders(orders)
         if events_jsonl is not None:
             events = load_events_from_jsonl(events_jsonl)
-            summary["events_import"] = engine.import_events(events)
+            summary["events_import"] = store.import_events(events)
         return summary
 
     if orders_csv is not None:

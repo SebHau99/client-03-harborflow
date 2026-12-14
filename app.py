@@ -2,7 +2,7 @@
 
 Human-authored API shell outside the Factory write sandbox (`allowed_write_prefixes: ["harborflow/"]`).
 Delegates all deterministic order, event, HF-V1 exception, and audit logic strictly to
-`harborflow.engine`. Zero runtime Software Factory or LLM dependencies.
+`harborflow.engine.HarborFlowStore`. Zero runtime Software Factory or LLM dependencies.
 
 Isolation statement:
 Customer query filters and composite keys `(customer_id, order_id)` / `(customer_id, event_id)`
@@ -19,12 +19,6 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 
 import harborflow.engine as _engine_mod
-
-
-def _active_engine(custom_engine: Any | None = None) -> Any:
-    if custom_engine is not None:
-        return custom_engine
-    return _engine_mod.get_default_engine()
 
 
 def _error_response(status_code: int, code: str, detail: str) -> JSONResponse:
@@ -44,8 +38,11 @@ def _validate_customer_id_param(customer_id: str | None) -> str | None:
     return customer_id
 
 
-def create_app(engine: Any | None = None) -> FastAPI:
-    """Create a FastAPI application bound to the HarborFlow engine."""
+def create_app(store: Any | None = None, db_path: str | None = None) -> FastAPI:
+    """Create a FastAPI application bound to a HarborFlowStore instance."""
+    resolved_db = db_path if db_path is not None else os.environ.get("HARBORFLOW_DB_PATH")
+    active_store = store if store is not None else _engine_mod.HarborFlowStore(db_path=resolved_db)
+
     application = FastAPI(
         title="HarborFlow Exception Management API",
         description=(
@@ -54,14 +51,28 @@ def create_app(engine: Any | None = None) -> FastAPI:
         ),
         version="1.0.0",
     )
+    application.state.store = active_store
 
     @application.get("/health")
     def get_health() -> JSONResponse:
+        engine_source = ""
         try:
-            payload = _active_engine(engine).health()
-            return JSONResponse(status_code=200, content=payload)
-        except NotImplementedError as exc:
-            return _error_response(501, "not_implemented", str(exc))
+            engine_file = getattr(_engine_mod, "__file__", None)
+            if engine_file:
+                with open(engine_file, encoding="utf-8") as fh:
+                    engine_source = fh.read()
+        except Exception:
+            engine_source = ""
+        if "TODO_FACTORY_GENERATION" in engine_source:
+            return _error_response(
+                501,
+                "not_implemented",
+                "TODO_FACTORY_GENERATION: harborflow/engine.py has not been generated yet.",
+            )
+        return JSONResponse(
+            status_code=200,
+            content={"status": "ok", "rule_version": _engine_mod.RULE_VERSION},
+        )
 
     @application.post("/api/v1/import/orders")
     async def post_import_orders(request: Request) -> JSONResponse:
@@ -78,12 +89,12 @@ def create_app(engine: Any | None = None) -> FastAPI:
             )
 
         try:
-            result = _active_engine(engine).import_orders(body["orders"])
+            result = active_store.import_orders(body["orders"])
             return JSONResponse(status_code=200, content=result)
-        except _engine_mod.HarborFlowValidationError as exc:
-            return _error_response(422, exc.code, str(exc))
         except NotImplementedError as exc:
             return _error_response(501, "not_implemented", str(exc))
+        except ValueError as exc:
+            return _error_response(422, "invalid_record", str(exc))
 
     @application.post("/api/v1/import/events")
     async def post_import_events(request: Request) -> JSONResponse:
@@ -100,12 +111,12 @@ def create_app(engine: Any | None = None) -> FastAPI:
             )
 
         try:
-            result = _active_engine(engine).import_events(body["events"])
+            result = active_store.import_events(body["events"])
             return JSONResponse(status_code=200, content=result)
-        except _engine_mod.HarborFlowValidationError as exc:
-            return _error_response(422, exc.code, str(exc))
         except NotImplementedError as exc:
             return _error_response(501, "not_implemented", str(exc))
+        except ValueError as exc:
+            return _error_response(422, "invalid_record", str(exc))
 
     @application.get("/api/v1/orders")
     def get_orders(customer_id: str | None = Query(default=None)) -> JSONResponse:
@@ -117,10 +128,8 @@ def create_app(engine: Any | None = None) -> FastAPI:
                 "Query parameter 'customer_id' must be a non-empty trimmed string.",
             )
         try:
-            result = _active_engine(engine).list_orders(clean_cid)
+            result = active_store.get_orders(clean_cid)
             return JSONResponse(status_code=200, content=result)
-        except _engine_mod.HarborFlowValidationError as exc:
-            return _error_response(422, exc.code, str(exc))
         except NotImplementedError as exc:
             return _error_response(501, "not_implemented", str(exc))
 
@@ -134,10 +143,8 @@ def create_app(engine: Any | None = None) -> FastAPI:
                 "Query parameter 'customer_id' must be a non-empty trimmed string.",
             )
         try:
-            result = _active_engine(engine).list_exceptions(clean_cid)
+            result = active_store.get_exceptions(clean_cid)
             return JSONResponse(status_code=200, content=result)
-        except _engine_mod.HarborFlowValidationError as exc:
-            return _error_response(422, exc.code, str(exc))
         except NotImplementedError as exc:
             return _error_response(501, "not_implemented", str(exc))
 
@@ -156,12 +163,19 @@ def create_app(engine: Any | None = None) -> FastAPI:
             )
 
         try:
-            result = _active_engine(engine).record_decision(body)
+            result = active_store.record_decision(
+                customer_id=body.get("customer_id"),
+                order_id=body.get("order_id"),
+                action=body.get("action"),
+                reviewer=body.get("reviewer"),
+                decision=body.get("decision"),
+                reason=body.get("reason"),
+            )
             return JSONResponse(status_code=200, content=result)
-        except _engine_mod.HarborFlowValidationError as exc:
-            return _error_response(422, exc.code, str(exc))
-        except _engine_mod.HarborFlowConflictError as exc:
-            return _error_response(409, exc.code, str(exc))
+        except _engine_mod.DecisionValidationError as exc:
+            return _error_response(422, "invalid_decision", str(exc))
+        except _engine_mod.DecisionConflictError as exc:
+            return _error_response(409, "decision_conflict", str(exc))
         except NotImplementedError as exc:
             return _error_response(501, "not_implemented", str(exc))
 
@@ -175,10 +189,8 @@ def create_app(engine: Any | None = None) -> FastAPI:
                 "Query parameter 'customer_id' must be a non-empty trimmed string.",
             )
         try:
-            result = _active_engine(engine).list_audit(clean_cid)
+            result = active_store.get_audit(clean_cid)
             return JSONResponse(status_code=200, content=result)
-        except _engine_mod.HarborFlowValidationError as exc:
-            return _error_response(422, exc.code, str(exc))
         except NotImplementedError as exc:
             return _error_response(501, "not_implemented", str(exc))
 
